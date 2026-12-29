@@ -1,6 +1,24 @@
 import { test } from "node:test";
 import a from "node:assert/strict";
 import { Outbox } from "./src/index.ts";
+
+test("recover an active lease without extending its deadline", () => {
+  const q = new Outbox();
+  q.tick(10);
+  q.enqueue("a", "one", "data");
+  const [receipt] = q.claim(1, 5);
+  q.tick(14);
+  const restored = Outbox.recover(q.snapshot());
+  a.deepEqual(restored.claim(), []);
+  restored.tick(15);
+  const [retry] = restored.claim();
+  a.equal(retry.id, receipt.id);
+  a.notEqual(retry.token, receipt.token);
+  a.throws(() => restored.settle("a", receipt.token, true), /stale receipt/);
+  restored.settle("a", retry.token, true);
+  a.deepEqual(restored.claim(), []);
+});
+
 test("reject duplicate collisions, stale settlements and reversed clocks", () => {
   let q = new Outbox();
   q.enqueue("a", "one", "x");
